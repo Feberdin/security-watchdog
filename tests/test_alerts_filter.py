@@ -229,3 +229,30 @@ def test_get_single_alert_unknown_id_is_404_without_details() -> None:
 def test_get_single_alert_rejects_invalid_ids(alert_id: str) -> None:
     client, _ids = _client_with_alerts(1)
     assert client.get(f"/alerts/{alert_id}").status_code == 422
+
+
+def test_alerts_mask_common_credential_key_names() -> None:
+    client, ids = _client_with_alerts(0)
+    values = {
+        "client_secret": "fixture-client-secret-1",
+        "access_token": "fixture-access-token-1",
+        "refresh_token": "fixture-refresh-token-1",
+        "private_key": "fixture-private-key-1",
+        "credentials": "fixture-credentials-1",
+    }
+    with client.app.dependency_overrides[get_db_session]().__next__() as session:  # type: ignore[attr-defined]
+        alert = session.get(Alert, ids["secret"])
+        alert.metadata_json = {**alert.metadata_json, **values}
+        session.commit()
+    response = client.get(f"/alerts/{ids['secret']}")
+    assert response.status_code == 200
+    for value in values.values():
+        assert value not in response.text
+
+
+def test_system_debug_export_masks_alert_metadata() -> None:
+    client, ids = _client_with_alerts(0)
+    response = client.get(f"/systems/{ids['repo_b']}/debug-export")
+    assert response.status_code == 200
+    assert "fixture-token-value-1" not in response.text
+    assert "xyz12345" not in response.text

@@ -12,7 +12,14 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 SENSITIVE_KEYS = {
+    "access_token",
     "authorization",
+    "client_secret",
+    "credential",
+    "credentials",
+    "passwd",
+    "private_key",
+    "refresh_token",
     "api_key",
     "apikey",
     "deployment_gate_token",

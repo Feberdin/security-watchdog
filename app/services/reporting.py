@@ -19,6 +19,7 @@ from sqlalchemy import and_, case, desc, func, literal, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
+from app.core.security import mask_sensitive_values
 from app.models.entities import (
     Alert,
     Dependency,
@@ -353,7 +354,7 @@ class ReportingService:
                 "status": alert.status,
                 "source_type": alert.source_type,
                 "created_at": alert.created_at,
-                "metadata": alert.metadata_json,
+                "metadata": mask_sensitive_values(alert.metadata_json or {}),
             }
             for alert in sorted(repository.alerts, key=lambda item: item.created_at, reverse=True)[:20]
         ]

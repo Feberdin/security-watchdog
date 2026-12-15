@@ -9,3 +9,4 @@ af1c9dc8a6667071781d60ff9585768736246f37:tests/test_secret_scanner.py:generic-ap
 af1c9dc8a6667071781d60ff9585768736246f37:tests/test_secret_scanner.py:generic-api-key:795
 tests/test_secret_scanner.py:generic-api-key:896
 tests/test_secret_scanner.py:generic-api-key:897
+3e363145d9c38837fd2556d4f12e259c03255577:tests/test_alerts_filter.py:generic-api-key:240

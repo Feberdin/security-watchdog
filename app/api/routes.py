@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import __version__
-from app.api.dependencies import require_deployment_gate_token
+from app.api.dependencies import require_deployment_gate_token, require_write_token
 from app.core.config import Settings, get_settings
 from app.core.security import mask_sensitive_values
 from app.db.session import get_db_session
@@ -158,7 +158,12 @@ def healthcheck(session: Session = Depends(get_db_session)) -> dict[str, str]:
     }
 
 
-@router.post("/scan", response_model=ScanAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/scan",
+    response_model=ScanAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_write_token)],
+)
 def trigger_scan(
     scan_request: ScanRequest,
     http_request: Request,
@@ -216,7 +221,7 @@ def get_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> Man
     return job
 
 
-@router.post("/scan-jobs/{job_id}/cancel", response_model=ManualScanJobOut)
+@router.post("/scan-jobs/{job_id}/cancel", response_model=ManualScanJobOut, dependencies=[Depends(require_write_token)])
 def cancel_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Request cooperative cancellation for one queued or running manual scan job."""
 
@@ -235,7 +240,7 @@ def cancel_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> 
         raise HTTPException(status_code=500, detail=f"Manual scan cancellation failed: {error}") from error
 
 
-@router.post("/scan-jobs/{job_id}/pause", response_model=ManualScanJobOut)
+@router.post("/scan-jobs/{job_id}/pause", response_model=ManualScanJobOut, dependencies=[Depends(require_write_token)])
 def pause_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Request cooperative pause for one queued or running manual scan job."""
 
@@ -254,7 +259,7 @@ def pause_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> M
         raise HTTPException(status_code=500, detail=f"Manual scan pause failed: {error}") from error
 
 
-@router.post("/scan-jobs/{job_id}/resume", response_model=ManualScanJobOut)
+@router.post("/scan-jobs/{job_id}/resume", response_model=ManualScanJobOut, dependencies=[Depends(require_write_token)])
 def resume_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Move one paused manual scan job back into the prioritized queue."""
 
@@ -448,7 +453,11 @@ def get_repositories(
     ]
 
 
-@router.patch("/repositories/{repository_id}/scan-settings", response_model=RepositoryOut)
+@router.patch(
+    "/repositories/{repository_id}/scan-settings",
+    response_model=RepositoryOut,
+    dependencies=[Depends(require_write_token)],
+)
 def update_repository_scan_settings(
     repository_id: int,
     settings_request: RepositoryScanSettingsRequest,
@@ -471,7 +480,11 @@ def update_repository_scan_settings(
     )
 
 
-@router.patch("/repositories/scan-settings/bulk", response_model=list[RepositoryOut])
+@router.patch(
+    "/repositories/scan-settings/bulk",
+    response_model=list[RepositoryOut],
+    dependencies=[Depends(require_write_token)],
+)
 def update_repository_scan_settings_bulk(
     settings_request: RepositoryBulkScanSettingsRequest,
     session: Session = Depends(get_db_session),
@@ -619,7 +632,12 @@ def get_deployment_security_gate_status(
     )
 
 
-@router.post("/automation/pre-deploy-scan", response_model=ScanAcceptedResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/automation/pre-deploy-scan",
+    response_model=ScanAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_write_token)],
+)
 def queue_pre_deploy_scan(
     pre_deploy_request: PreDeployScanRequest,
     http_request: Request,

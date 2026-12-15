@@ -28,6 +28,15 @@ from app.db.session import get_db_session
 from app.models.entities import Alert, Dependency, ManualScanJob, Repository
 from app.services.reporting import ReportingService
 
+WRITE_TEST_CREDENTIAL = "operator-fixture-" + "route-tests"
+
+
+def _authorized_client(app: FastAPI) -> TestClient:
+    """Return a client that sends the operator credential required by write endpoints."""
+
+    app.dependency_overrides[get_settings] = lambda: Settings(operator_api_token=WRITE_TEST_CREDENTIAL)
+    return TestClient(app, headers={"Authorization": f"Bearer {WRITE_TEST_CREDENTIAL}"})
+
 
 def build_session_factory() -> sessionmaker[Session]:
     """Create a shared in-memory database suitable for route tests plus background tasks."""
@@ -89,7 +98,7 @@ def test_post_scan_returns_accepted_and_leaves_job_queued_for_worker() -> None:
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
 
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     response = client.post("/scan", json={"include_archived": False, "force": True})
     payload = response.json()
@@ -467,7 +476,7 @@ def test_post_scan_accepts_targeted_scan_sources() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     response = client.post(
         "/scan",
@@ -502,7 +511,7 @@ def test_cancel_scan_endpoint_marks_queued_job_canceled() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     scan_response = client.post("/scan", json={"include_archived": False, "force": True})
     job_id = scan_response.json()["job_id"]
@@ -531,7 +540,7 @@ def test_pause_and_resume_scan_endpoints_requeue_job() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     scan_response = client.post("/scan", json={"include_archived": False, "force": True})
     job_id = scan_response.json()["job_id"]
@@ -563,7 +572,7 @@ def test_pre_deploy_scan_endpoint_queues_high_priority_commit_bound_job() -> Non
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
     commit_sha = "b" * 40
 
     response = client.post(
@@ -651,7 +660,7 @@ def test_repository_scan_settings_can_disable_asset() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     response = client.patch(
         f"/repositories/{repository_id}/scan-settings",
@@ -700,7 +709,7 @@ def test_repository_scan_settings_bulk_updates_multiple_assets() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     response = client.patch(
         "/repositories/scan-settings/bulk",

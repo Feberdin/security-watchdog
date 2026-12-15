@@ -68,6 +68,7 @@ Key environment variables:
 - `POSTGRES_PASSWORD`: Local Docker password for PostgreSQL. In Broker GitOps deployments this must be provided as the Broker secret `SECURITY_WATCHDOG_POSTGRES_PASSWORD`.
 - `SECURITY_WATCHDOG_DATABASE_URL`: Broker secret containing the PostgreSQL connection string for the application.
 - `SECURITY_WATCHDOG_DEPLOYMENT_GATE_TOKEN`: Dedicated Broker secret for authenticating pre-deployment security checks. Do not reuse the Broker administration token.
+- `OPERATOR_API_TOKEN` (Broker secret `SECURITY_WATCHDOG_OPERATOR_API_TOKEN`): Operator credential for state-changing API calls. All write endpoints (`POST /scan`, `/scan-jobs/{id}/cancel|pause|resume`, `PATCH /repositories/{id}/scan-settings` and `/bulk`, `POST /automation/pre-deploy-scan`) require `Authorization: Bearer` with this value or the deployment gate token; without any configured credential they return 503. The dashboard asks for the operator token on the first rejected write and keeps it only in the tab's sessionStorage. Read endpoints stay open.
 - `DEPLOYMENT_GATE_MAX_SCAN_AGE_HOURS`: Maximum age of successful exact-commit scan evidence; default `24`.
 - `DEPLOYMENT_GATE_MAX_BLOCKERS`: Maximum blocker details returned per response; counts always cover all findings.
 - `GITHUB_TOKEN`: GitHub token with access to the repositories you want to monitor.
@@ -217,6 +218,7 @@ For Home Assistant coverage:
 - `Many irrelevant repos keep appearing`: select them in the System Inventory and use `Auswahl ausschließen`, or call `PATCH /repositories/scan-settings/bulk` with the selected repository IDs.
 - `Codex prompt is advisory-only`: the system is external, a fork, or an owned image without a mapped source repository. Add an OCI label such as `org.opencontainers.image.source=https://github.com/Feberdin/<repo>` to owned images, or disable irrelevant forks from scanning.
 - `Deployment gate returns 401`: verify that the Broker sends the dedicated Bearer token configured through the secure secret flow.
+- `Write action returns 401 or 503`: 401 means the Bearer credential is missing or wrong (the dashboard asks again); 503 means neither `OPERATOR_API_TOKEN` nor `DEPLOYMENT_GATE_TOKEN` is configured.
 - `Deployment gate returns 503`: configure `SECURITY_WATCHDOG_DEPLOYMENT_GATE_TOKEN` or inspect API/database errors in the watchdog logs.
 - `Deployment gate returns indeterminate`: scan the exact requested full commit and ensure the aggregate scan is fresh and successful.
 - `Dashboard gate status says no matching evidence`: enter the full deploy commit SHA and start `Pre-Deploy-Scan`. The dashboard queues a high-priority GitHub-only scan for the selected repo, defaulting to `Feberdin/security-watchdog` when no target is selected.

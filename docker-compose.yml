@@ -89,6 +89,7 @@ services:
     environment:
       <<: *watchdog-environment
       DEPLOYMENT_GATE_TOKEN: secret://SECURITY_WATCHDOG_DEPLOYMENT_GATE_TOKEN
+      OPERATOR_API_TOKEN: secret://SECURITY_WATCHDOG_OPERATOR_API_TOKEN
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "31337"]
     ports:
       - "31337:31337"

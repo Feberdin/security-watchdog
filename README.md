@@ -135,7 +135,11 @@ Recurring repository scans are also inserted into the same queue with `purpose=s
 deploy restart cannot start a hidden, non-cancellable full scan beside an operator-triggered run.
 - `GET /reports`: Aggregated dashboard/report data.
 - `GET /reports/sarif`: Active alerts as SARIF 2.1.0 JSON. Add `?include_resolved=true` for audit exports.
-- `GET /alerts`: Latest alerts.
+- `GET /alerts`: Latest alerts (100 newest without parameters). Optional server-side filters
+  `repository_full_name` or `repository_id`, `status` (open|acknowledged|resolved),
+  `severity` (critical|high|medium|low), `source_type`, `limit` (1–500) and `before_id` for
+  keyset paging in the same order. Invalid values return 422. `metadata_json` is masked like SARIF.
+- `GET /alerts/{alert_id}`: One alert with masked metadata; unknown ids return 404.
 - `GET /threats`: Recent threat articles and AI-extracted threat records.
 - `GET /dependencies`: Recently scanned dependencies.
 - `GET /repositories`: Repository-like assets, including Unraid and Home Assistant.

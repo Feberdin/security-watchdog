@@ -116,6 +116,9 @@ Decision handling:
 - The bounded `/alerts` feed sorts by `updated_at` before `created_at`. Findings observed again by
   the current scan therefore remain available to Broker diagnostics even when their row originated
   in an older scan.
+- Broker diagnostics filter `/alerts` server-side (`repository_full_name`, `status`, `severity`,
+  `source_type`, `limit` ≤ 500, `before_id`) and read single findings via `GET /alerts/{alert_id}`,
+  so gate blockers stay reachable even when tens of thousands of unrelated alerts are open.
 - Secret scanning treats modern JavaScript module extensions as source code and Playwright
   configuration files as fixtures. Provider-shaped credentials remain high-signal findings in
   those files.

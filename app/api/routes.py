@@ -11,14 +11,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import desc, func, select
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import __version__
 from app.api.dependencies import require_deployment_gate_token
 from app.core.config import Settings, get_settings
+from app.core.security import mask_sensitive_values
 from app.db.session import get_db_session
 from app.models.entities import (
     AIExtractedThreat,
@@ -294,16 +295,83 @@ def get_sarif_report(
     )
 
 
-@router.get("/alerts", response_model=list[AlertOut])
-def get_alerts(session: Session = Depends(get_db_session)) -> list[AlertOut]:
-    """Return the most recently observed or changed alerts first."""
+ALERT_ID_MAX = 2**31 - 1
+ALERT_REPOSITORY_NAME_PATTERN = r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
+ALERT_SOURCE_TYPE_PATTERN = r"^[A-Za-z0-9_.:-]{1,100}$"
+ALERT_SEVERITY_PATTERN = r"^(critical|high|medium|low)$"
+ALERT_STATUS_PATTERN = r"^(open|acknowledged|resolved)$"
 
+
+def _masked_alert_out(alert: Alert) -> AlertOut:
+    """Serialize one alert with secret-like metadata keys masked, like the SARIF report."""
+
+    alert_out = AlertOut.model_validate(alert)
+    return alert_out.model_copy(update={"metadata_json": mask_sensitive_values(alert_out.metadata_json or {})})
+
+
+@router.get("/alerts", response_model=list[AlertOut])
+def get_alerts(
+    repository_full_name: str | None = Query(default=None, max_length=201, pattern=ALERT_REPOSITORY_NAME_PATTERN),
+    repository_id: int | None = Query(default=None, ge=1, le=ALERT_ID_MAX),
+    status_filter: str | None = Query(default=None, alias="status", pattern=ALERT_STATUS_PATTERN),
+    severity: str | None = Query(default=None, pattern=ALERT_SEVERITY_PATTERN),
+    source_type: str | None = Query(default=None, max_length=100, pattern=ALERT_SOURCE_TYPE_PATTERN),
+    limit: int = Query(default=100, ge=1, le=500),
+    before_id: int | None = Query(default=None, ge=1, le=ALERT_ID_MAX),
+    session: Session = Depends(get_db_session),
+) -> list[AlertOut]:
+    """Return the most recently observed or changed alerts first, optionally filtered server-side.
+
+    Without parameters this keeps the historic contract (100 newest alerts). `before_id` continues a
+    keyset page after the given alert in the same order (updated_at, created_at, id descending).
+    All filters are bound parameters validated against fixed patterns; unknown values yield 422.
+    """
+
+    query = select(Alert)
+    if repository_full_name is not None:
+        query = query.join(Repository, Alert.repository_id == Repository.id).where(
+            Repository.full_name == repository_full_name
+        )
+    if repository_id is not None:
+        query = query.where(Alert.repository_id == repository_id)
+    if status_filter is not None:
+        query = query.where(Alert.status == status_filter)
+    if severity is not None:
+        query = query.where(Alert.severity == severity)
+    if source_type is not None:
+        query = query.where(Alert.source_type == source_type)
+    if before_id is not None:
+        anchor = session.get(Alert, before_id)
+        if anchor is None:
+            return []
+        query = query.where(
+            or_(
+                Alert.updated_at < anchor.updated_at,
+                and_(Alert.updated_at == anchor.updated_at, Alert.created_at < anchor.created_at),
+                and_(
+                    Alert.updated_at == anchor.updated_at,
+                    Alert.created_at == anchor.created_at,
+                    Alert.id < anchor.id,
+                ),
+            )
+        )
     alerts = session.scalars(
-        select(Alert)
-        .order_by(desc(Alert.updated_at), desc(Alert.created_at), desc(Alert.id))
-        .limit(100)
+        query.order_by(desc(Alert.updated_at), desc(Alert.created_at), desc(Alert.id)).limit(limit)
     ).all()
-    return [AlertOut.model_validate(alert) for alert in alerts]
+    return [_masked_alert_out(alert) for alert in alerts]
+
+
+@router.get("/alerts/{alert_id}", response_model=AlertOut)
+def get_alert(
+    alert_id: int = Path(ge=1, le=ALERT_ID_MAX),
+    session: Session = Depends(get_db_session),
+) -> AlertOut:
+    """Return one alert by id with masked metadata; unknown ids yield a detail-free 404."""
+
+    alert = session.get(Alert, alert_id)
+    if alert is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="alert_not_found")
+    return _masked_alert_out(alert)
 
 
 @router.get("/dependencies")

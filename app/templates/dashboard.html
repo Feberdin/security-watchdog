@@ -290,8 +290,38 @@ Debugging: If one of the Codex helper buttons appears broken, inspect the browse
       let lastNotifiedScanJobId = null;
       const selectedSystemIds = new Set();
 
+      // Write endpoints require a Bearer credential. The operator enters it once per tab; it stays in
+      // sessionStorage of this origin only and is sent solely with state-changing same-origin requests.
+      const WRITE_CREDENTIAL_KEY = 'watchdogOperatorToken';
+
+      function isWriteRequest(options) {
+        const method = String((options && options.method) || 'GET').toUpperCase();
+        return method !== 'GET' && method !== 'HEAD';
+      }
+
+      function withWriteCredential(options) {
+        const credential = window.sessionStorage.getItem(WRITE_CREDENTIAL_KEY);
+        if (!credential) {
+          return options;
+        }
+        const headers = new Headers((options && options.headers) || {});
+        headers.set('Authorization', `Bearer ${credential}`);
+        return { ...options, headers, credentials: 'same-origin' };
+      }
+
       async function fetchJson(path, options) {
-        const response = await fetch(path, options);
+        const writeRequest = isWriteRequest(options);
+        let response = await fetch(path, writeRequest ? withWriteCredential(options) : options);
+        if (writeRequest && response.status === 401) {
+          const entered = window.prompt('Operator-Token für schreibende Aktionen (bleibt nur in diesem Tab):');
+          if (entered && entered.trim()) {
+            window.sessionStorage.setItem(WRITE_CREDENTIAL_KEY, entered.trim());
+            response = await fetch(path, withWriteCredential(options));
+            if (response.status === 401) {
+              window.sessionStorage.removeItem(WRITE_CREDENTIAL_KEY);
+            }
+          }
+        }
         if (!response.ok) {
           const responseText = await response.text();
           let detail = responseText || `HTTP ${response.status}`;

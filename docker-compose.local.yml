@@ -18,6 +18,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env before starting locally.}
       DEPLOYMENT_GATE_TOKEN: ${DEPLOYMENT_GATE_TOKEN:?Set DEPLOYMENT_GATE_TOKEN in .env before starting locally.}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      OPERATOR_API_TOKEN: ${OPERATOR_API_TOKEN:-}
 
   worker:
     env_file:

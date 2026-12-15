@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     run_embedded_scheduler: bool = False
 
     deployment_gate_token: str = ""
+    # Operator credential for state-changing API calls from the dashboard; never logged.
+    operator_api_token: str = ""
     deployment_gate_max_scan_age_hours: int = Field(default=24, ge=1, le=720)
     deployment_gate_max_blockers: int = Field(default=50, ge=1, le=200)
 

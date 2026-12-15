@@ -50,6 +50,8 @@ SENSITIVE_KEY_FRAGMENTS = (
     "session",
     "privkey",
     "privatekey",
+    "sshkey",
+    "hmackey",
     "private_key",
     "connection_string",
     "database_url",

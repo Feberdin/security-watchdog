@@ -203,6 +203,9 @@ def test_dependencies_endpoint_masks_metadata() -> None:
         "database_url",
         "webhook_url",
         "creds",
+        "sshKey",
+        "SSHKEY",
+        "hmackey",
         "excerpt",
         "".join(chr(ord(c) + 0xFEE0) for c in "token"),  # fullwidth variant
     ],

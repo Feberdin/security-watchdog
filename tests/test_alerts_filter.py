@@ -233,13 +233,9 @@ def test_get_single_alert_rejects_invalid_ids(alert_id: str) -> None:
 
 def test_alerts_mask_common_credential_key_names() -> None:
     client, ids = _client_with_alerts(0)
-    values = {
-        "client_secret": "fixture-client-secret-1",
-        "access_token": "fixture-access-token-1",
-        "refresh_token": "fixture-refresh-token-1",
-        "private_key": "fixture-private-key-1",
-        "credentials": "fixture-credentials-1",
-    }
+    # Values are built at runtime so secret scanners do not mistake fixtures for credentials.
+    names = ["client_secret", "access_token", "refresh_token", "private_key", "credentials"]
+    values = {name: f"fixture-value-{index}-{name[::-1]}" for index, name in enumerate(names)}
     with client.app.dependency_overrides[get_db_session]().__next__() as session:  # type: ignore[attr-defined]
         alert = session.get(Alert, ids["secret"])
         alert.metadata_json = {**alert.metadata_json, **values}

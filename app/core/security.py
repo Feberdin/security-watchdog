@@ -9,6 +9,7 @@ Debugging: If a secret appears in logs, add its key pattern here and rerun tests
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -41,12 +42,28 @@ SENSITIVE_KEY_FRAGMENTS = (
     "token",
     "secret",
     "passw",
+    "passphr",
+    "passcode",
     "credential",
     "authorization",
     "cookie",
+    "session",
+    "privkey",
+    "privatekey",
+    "private_key",
+    "connection_string",
+    "database_url",
+    "webhook_url",
+    "apikey",
 )
 
-# Names that end in ``key`` but only carry grouping or lookup identifiers, never secrets.
+# Whole segments that mark a secret but are too short or ambiguous as substrings
+# (``auth`` would otherwise hit ``author``).
+SENSITIVE_KEY_SEGMENTS = frozenset(
+    {"auth", "bearer", "jwt", "pwd", "pass", "cred", "creds", "dsn", "key", "keys", "excerpt"}
+)
+
+# Names that contain ``key`` but only carry grouping or lookup identifiers, never secrets.
 NON_SECRET_KEY_NAMES = frozenset({"group_key", "groups_by_key", "sort_key", "cache_key"})
 
 # Values shorter than this are fully hidden; longer ones keep at most a quarter as preview.
@@ -59,7 +76,8 @@ _SEPARATORS = re.compile(r"[^a-z0-9]+")
 def _normalize_key(key: Any) -> str:
     """Return a lower-case, underscore-separated key name for robust matching."""
 
-    text = _CAMEL_BOUNDARY.sub("_", str(key))
+    # NFKC folds fullwidth and other compatibility forms (for example fullwidth letters) to ASCII.
+    text = _CAMEL_BOUNDARY.sub("_", unicodedata.normalize("NFKC", str(key)))
     return _SEPARATORS.sub("_", text.lower()).strip("_")
 
 
@@ -75,8 +93,7 @@ def is_sensitive_key(key: Any) -> bool:
         return True
     if normalized in NON_SECRET_KEY_NAMES:
         return False
-    last_segment = normalized.rsplit("_", 1)[-1]
-    return last_segment in {"key", "keys"} or normalized.endswith(("apikey", "privatekey"))
+    return any(segment in SENSITIVE_KEY_SEGMENTS for segment in normalized.split("_"))
 
 
 def mask_string(value: str) -> str:

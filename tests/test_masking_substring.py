@@ -181,3 +181,44 @@ def test_dependencies_endpoint_masks_metadata() -> None:
     assert response.status_code == 200
     assert response.json()[0]["metadata"]["section"] == "main"
     assert fixture[3:-3] not in response.text
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "passphrase",
+        "pwd",
+        "db_pass",
+        "auth_header",
+        "basic_auth",
+        "bearer",
+        "jwt",
+        "session_id",
+        "privkey",
+        "private_key_pem",
+        "key_data",
+        "keyValue",
+        "dsn",
+        "connection_string",
+        "database_url",
+        "webhook_url",
+        "creds",
+        "excerpt",
+        "".join(chr(ord(c) + 0xFEE0) for c in "token"),  # fullwidth variant
+    ],
+)
+def test_review_round_one_key_variants_are_masked(key: str) -> None:
+    fixture = _value(40, seed="r")
+    masked = mask_sensitive_values({key: fixture})
+    assert fixture[3:-3] not in str(masked)
+
+
+def test_author_and_grouping_fields_stay_readable() -> None:
+    payload = {"author": "Feberdin", "commit_author": "ci", "group_key": "x", "detector": "jwt"}
+    assert mask_sensitive_values(payload) == payload
+
+
+def test_short_excerpt_preview_is_hidden_in_outputs() -> None:
+    masked = mask_sensitive_values({"sample_findings": [{"detector": "github_token", "excerpt": "abcd...wxyz"}]})
+    assert masked["sample_findings"][0]["excerpt"] == "***"
+    assert masked["sample_findings"][0]["detector"] == "github_token"

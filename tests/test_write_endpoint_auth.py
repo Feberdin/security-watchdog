@@ -2,7 +2,9 @@
 Purpose: Verify that every state-changing API endpoint requires a Bearer credential.
 Input/Output: Calls the write routes through `TestClient` with an in-memory database and fixed settings.
 Important invariants: Missing server configuration fails closed (503), missing or wrong credentials are
-rejected (401) before any state changes, and credential values never appear in responses.
+rejected (401) before any state changes, and credential values never appear in responses. Exception:
+FastAPI parses a malformed JSON body before dependencies run, so such requests get 422 - still without
+any state change.
 Debugging: If a route returns 422 instead of 401, the auth dependency runs after body validation; move
 it into the route decorator's `dependencies`.
 """
@@ -138,3 +140,16 @@ def test_dashboard_keeps_write_credential_in_session_storage_only() -> None:
     template = Path("app/templates/dashboard.html").read_text(encoding="utf-8")
     assert "sessionStorage.setItem(WRITE_CREDENTIAL_KEY" in template
     assert "localStorage" not in template
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/scan", "/repositories/1/scan-settings", "/repositories/scan-settings/bulk", "/automation/pre-deploy-scan"],
+)
+def test_malformed_json_without_credential_never_succeeds(path: str) -> None:
+    client = _client(Settings(deployment_gate_token=GATE_VALUE, operator_api_token=OPERATOR_VALUE))
+    method = "POST" if path in {"/scan", "/automation/pre-deploy-scan"} else "PATCH"
+    response = client.request(method, path, content=b"{bad", headers={"content-type": "application/json"})
+    assert response.status_code in {401, 422}
+    assert client.get("/scan-jobs/latest").status_code in {200, 404}
+    assert client.get("/repositories").json() == []

@@ -15,6 +15,7 @@ from email.message import EmailMessage
 
 import httpx
 
+from app.core.security import mask_sensitive_values
 from app.models.entities import Alert, Repository
 from app.services.cache import RedisStateStore
 from app.services.github_client import GitHubClient
@@ -93,7 +94,7 @@ class AlertDispatcher:
             f"Repository/Asset: {repository.full_name if repository else 'global'}\n\n"
             f"Risk score: {alert.risk_score}\n\n"
             f"{alert.description}\n\n"
-            f"Metadata:\n```json\n{json.dumps(alert.metadata_json, indent=2)}\n```"
+            f"Metadata:\n```json\n{json.dumps(mask_sensitive_values(alert.metadata_json or {}), indent=2)}\n```"
         )
         try:
             self.github_client.create_issue(self.settings.github_alert_repository, title, body)

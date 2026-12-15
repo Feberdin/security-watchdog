@@ -8,6 +8,7 @@ Debugging: If a secret appears in logs, add its key pattern here and rerun tests
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -34,12 +35,67 @@ SENSITIVE_KEYS = {
 }
 
 
-def mask_string(value: str) -> str:
-    """Return a shortened placeholder for secret-like values."""
+# Key fragments that mark a value as secret wherever they appear in a normalized key name.
+# Why this exists: exact key names missed variants such as ``githubToken`` or ``DB_PASSWORD_FILE``.
+SENSITIVE_KEY_FRAGMENTS = (
+    "token",
+    "secret",
+    "passw",
+    "credential",
+    "authorization",
+    "cookie",
+)
 
-    if len(value) <= 6:
+# Names that end in ``key`` but only carry grouping or lookup identifiers, never secrets.
+NON_SECRET_KEY_NAMES = frozenset({"group_key", "groups_by_key", "sort_key", "cache_key"})
+
+# Values shorter than this are fully hidden; longer ones keep at most a quarter as preview.
+MASK_PREVIEW_MIN_LENGTH = 24
+
+_CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+_SEPARATORS = re.compile(r"[^a-z0-9]+")
+
+
+def _normalize_key(key: Any) -> str:
+    """Return a lower-case, underscore-separated key name for robust matching."""
+
+    text = _CAMEL_BOUNDARY.sub("_", str(key))
+    return _SEPARATORS.sub("_", text.lower()).strip("_")
+
+
+def is_sensitive_key(key: Any) -> bool:
+    """Decide whether a mapping key names a secret-bearing value."""
+
+    normalized = _normalize_key(key)
+    if not normalized:
+        return False
+    if normalized in SENSITIVE_KEYS or normalized.replace("_", "") in SENSITIVE_KEYS:
+        return True
+    if any(fragment in normalized for fragment in SENSITIVE_KEY_FRAGMENTS):
+        return True
+    if normalized in NON_SECRET_KEY_NAMES:
+        return False
+    last_segment = normalized.rsplit("_", 1)[-1]
+    return last_segment in {"key", "keys"} or normalized.endswith(("apikey", "privatekey"))
+
+
+def mask_string(value: str) -> str:
+    """Return a placeholder that reveals no edge characters of short secret-like values."""
+
+    if len(value) < MASK_PREVIEW_MIN_LENGTH:
         return "***"
     return f"{value[:3]}***{value[-3:]}"
+
+
+def _mask_sensitive_item(value: Any) -> Any:
+    """Mask one value stored under a sensitive key without guessing at its structure."""
+
+    if isinstance(value, bool | int | float):
+        # Counters and flags (for example ``secret_alert_count``) carry no secret material.
+        return value
+    if isinstance(value, str):
+        return mask_string(value)
+    return "***"
 
 
 def mask_sensitive_values(value: Any) -> Any:
@@ -48,8 +104,8 @@ def mask_sensitive_values(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {
             key: (
-                mask_string(str(item_value))
-                if str(key).lower() in SENSITIVE_KEYS and item_value
+                _mask_sensitive_item(item_value)
+                if item_value not in (None, "") and is_sensitive_key(key)
                 else mask_sensitive_values(item_value)
             )
             for key, item_value in value.items()

@@ -365,7 +365,8 @@ class ReportingService:
                 "findings_count": result.findings_count,
                 "started_at": self._normalize_datetime(result.started_at),
                 "completed_at": self._normalize_datetime(result.completed_at),
-                "details": result.details_json,
+                # Secret-scanner sample findings live here; never export them unmasked.
+                "details": mask_sensitive_values(result.details_json or {}),
             }
             for result in sorted(
                 repository.scan_results,

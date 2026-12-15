@@ -391,7 +391,7 @@ def get_dependencies(session: Session = Depends(get_db_session)) -> list[dict]:
             "version": dependency.version,
             "ecosystem": dependency.ecosystem,
             "manifest_path": dependency.manifest_path,
-            "metadata": dependency.metadata_json,
+            "metadata": mask_sensitive_values(dependency.metadata_json or {}),
         }
         for dependency in dependencies
     ]

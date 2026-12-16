@@ -322,7 +322,10 @@ SECRET_NAME_LIST_PATTERN = re.compile(r"[A-Z][A-Z0-9_.-]*(?:\s*,\s*[A-Z][A-Z0-9_
 SECRET_PATTERNS: dict[str, re.Pattern[str]] = {
     "aws_access_key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "github_token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
-    "slack_token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    # Every issued Slack token continues with a numeric block after the prefix (team/user id,
+    # or the "2"/"1" version digit of app and rotated tokens). Word labels like test identifiers
+    # do not, and they must not block deploys from public history.
+    "slack_token": re.compile(r"\bxox[baprs]-\d[A-Za-z0-9-]{9,}\b"),
     "private_key": re.compile(r"-----BEGIN (?:RSA|EC|OPENSSH|PRIVATE) KEY-----"),
     "openai_key": re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
     "generic_password": re.compile(

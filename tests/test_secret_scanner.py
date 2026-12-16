@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 
+import pytest
+
 from app.scanners.secret_scanner import SecretScanner
 
 
@@ -843,7 +845,7 @@ def test_generated_provider_placeholders_do_not_hide_real_provider_tokens(tmp_pa
     sample = tmp_path / ".env.example"
     openai_placeholder = "".join(("sk-", "x" * 21))
     slack_placeholder = "".join(("xoxb-", "x" * 21))
-    real_token = "".join(("xoxb-", "AbCdEf123456", "GhIjKl789012"))
+    real_token = "".join(("xoxb-", "739204815563-", "5029384756102-", "AbCdEf123456GhIjKl789012"))
     sample.write_text(
         f"OPENAI_API_KEY={openai_placeholder}\n"
         f"SLACK_BOT_TOKEN={slack_placeholder}\n"
@@ -983,3 +985,75 @@ def test_versioned_identifier_exception_stays_narrow():
         "src-ab12cd34ef56-authorization-v1",  # long interleaved part
     ):
         assert not scanner._looks_versioned_identifier(value), value
+
+
+def _slack_lines(tmp_path, values):
+    """Write one value per line and return the line numbers flagged by the slack detector."""
+
+    sample = tmp_path / "slack_values.txt"
+    sample.write_text("".join(f"value = {value}\n" for value in values), encoding="utf-8")
+    return {
+        finding.line_number
+        for finding in SecretScanner().scan_file(sample, tmp_path)
+        if finding.detector == "slack_token"
+    }
+
+
+def test_slack_detector_keeps_every_real_slack_token_shape(tmp_path):
+    """Real Slack tokens start with a numeric block after the prefix; all of them must alert."""
+
+    tokens = [
+        "".join(("xoxb-", "739204815563-", "5029384756102-", "Qz8LmT2vXc9RkW4p")),  # bot
+        "".join(("xoxp-", "739204815563-", "418273650914-", "902817364528-", "f3a91c7e4b20d8")),  # user
+        "".join(("xoxa-", "2-", "739204815563-", "Qz8LmT2vXc9R")),  # workspace app
+        "".join(("xoxr-", "739204815563-", "Kp4WzR8tLq2M")),  # refresh
+        "".join(("xoxs-", "739204815563-", "418273650914-", "Vn7XcB3mQw9T")),  # session
+        "".join(("xoxe.", "xoxp-", "1-", "Mi0yLTczOTIwNDgxNTU2My0")),  # rotated token
+    ]
+
+    assert _slack_lines(tmp_path, tokens) == set(range(1, len(tokens) + 1))
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "".join(("xoxb-", "source-authorization-v1")),
+        "".join(("xoxp-", "example-user-token-here")),
+        "".join(("xoxs-", "session-cookie-label")),
+        "".join(("xoxa-", "app-config-reference")),
+        "".join(("xoxr-", "dashboard-widget-config")),
+    ],
+)
+def test_slack_detector_ignores_word_labels_after_the_prefix(tmp_path, label):
+    """Identifiers such as test labels carry no numeric Slack block and must not block deploys."""
+
+    assert _slack_lines(tmp_path, [label]) == set()
+
+
+def test_slack_label_in_public_git_history_is_not_a_leak(tmp_path):
+    """The deleted fixture line from PR 72 lives on in history and must stay quiet there too."""
+
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    fixture = repo / "fixture.py"
+    label = "".join(("xoxb-", "source-authorization-v1"))
+    fixture.write_text(f'VALUE = "{label}"\n', encoding="utf-8")
+    git("add", ".")
+    git("commit", "-q", "-m", "add label")
+    fixture.write_text('VALUE = "split"\n', encoding="utf-8")
+    git("commit", "-q", "-am", "split label")
+
+    findings = SecretScanner().scan_git_history(repo)
+
+    assert [finding for finding in findings if finding.detector == "slack_token"] == []

@@ -978,7 +978,7 @@ def test_versioned_identifier_exception_stays_narrow():
         "Pdf-Source-Authorization-v1",  # mixed case never qualifies
         "pdf-source-authorization-v1234",  # more than three trailing digits
         "sk-live-source-authorization-v1",  # provider prefix
-        "xoxb-source-authorization-v1",  # provider prefix
+        "".join(("xoxb-", "source-authorization-v1")),  # provider prefix, split like above
         "pdf-source-authorization-v1x9",  # trailing letters after digits
         "src-ab12cd34ef56-authorization-v1",  # long interleaved part
     ):

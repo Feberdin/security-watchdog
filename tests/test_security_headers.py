@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
@@ -179,3 +180,15 @@ def test_http_exception_and_unhandled_error_are_hardened() -> None:
     assert boom_response.status_code == 500
     _assert_hardened(boom_response)
     assert "internal detail" not in boom_response.text
+
+
+def test_unhandled_error_is_still_reraised_for_server_logging() -> None:
+    error_app = FastAPI()
+    install_security_headers(error_app)
+
+    @error_app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("still raised")
+
+    with pytest.raises(RuntimeError, match="still raised"):
+        TestClient(error_app).get("/boom")

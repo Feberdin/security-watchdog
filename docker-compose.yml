@@ -6,7 +6,7 @@
 
 # Why this exists: production Compose defaults to the reviewed immutable image manifest, while
 # review or rollback deployments can override SECURITY_WATCHDOG_IMAGE with another pinned digest.
-x-watchdog-image: &watchdog-image ${SECURITY_WATCHDOG_IMAGE:-ghcr.io/feberdin/security-watchdog@sha256:a045454d6ef32562d4d09904fec8335f25d195388d9b1912edcf8201d50ec9c5}
+x-watchdog-image: &watchdog-image ${SECURITY_WATCHDOG_IMAGE:-ghcr.io/feberdin/security-watchdog@sha256:2bca2158bbc39dd5b511b152737d570aa8f01f0553d371f05e85a6d44871fb39}
 x-watchdog-logging: &watchdog-logging
   driver: json-file
   options:

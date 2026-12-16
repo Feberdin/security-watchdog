@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes import router as api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.security_headers import install_security_headers
 from app.dashboard.router import router as dashboard_router
 from app.db.session import initialize_database
 from app.scheduler.jobs import build_background_scheduler
@@ -25,6 +26,7 @@ settings = get_settings()
 configure_logging(settings.log_level)
 
 app = FastAPI(title="security-watchdog", version="0.1.0")
+install_security_headers(app)
 app.include_router(api_router)
 app.include_router(dashboard_router)
 app.mount(

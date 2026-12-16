@@ -15,6 +15,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.core.security_headers import get_csp_nonce
+
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent.parent / "templates"))
 router = APIRouter()
 
@@ -23,4 +25,6 @@ router = APIRouter()
 def dashboard(request: Request) -> HTMLResponse:
     """Render the main dashboard shell."""
 
-    return templates.TemplateResponse(request, "dashboard.html", {"request": request})
+    return templates.TemplateResponse(
+        request, "dashboard.html", {"request": request, "csp_nonce": get_csp_nonce(request)}
+    )

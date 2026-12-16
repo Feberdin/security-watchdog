@@ -931,3 +931,55 @@ def test_entropy_filter_skips_paths_and_cli_secret_names(tmp_path):
     assert SecretScanner(entropy_threshold=3.5).scan_file(docs, tmp_path) == []
     assert SecretScanner(entropy_threshold=3.5).scan_file(makefile, tmp_path) == []
     assert SecretScanner(entropy_threshold=3.5).scan_file(production, tmp_path)
+
+
+def test_versioned_schema_identifiers_are_not_entropy_findings(tmp_path):
+    """Readable contract labels with `v1`/`large32` parts are metadata; random secrets still alert."""
+
+    sample = tmp_path / "src" / "pkg" / "pdf_worker.py"
+    sample.parent.mkdir(parents=True)
+    random_secret = "".join(("Q7mP2xR9", "L4vN8cT1", "K6wD3sF5", "H2jB9zU4"))
+    sample.write_text(
+        'CONTRACT_SCHEMA = "pdf-ocr-large32-authorization-v1"\n'
+        'AUTHORIZATION_SCHEMA = "pdf-source-large32-authorization-v1"\n'
+        'auth_ok = auth["schema"] == "jpeg-worker-authorization-v1"\n'
+        'auth_ok = auth["schema"] in ("pdf-source-authorization-v1", AUTHORIZATION_SCHEMA)\n'
+        f'SESSION_SECRET = "{random_secret}"\n',
+        encoding="utf-8",
+    )
+
+    findings = SecretScanner().scan_file(sample, tmp_path)
+
+    assert not any(finding.line_number in {1, 2, 3, 4} for finding in findings)
+    assert any(
+        finding.line_number == 5 and finding.detector == "generic_token_assignment"
+        for finding in findings
+    )
+
+
+def test_versioned_identifier_exception_stays_narrow():
+    """Only lowercase word labels qualify; interleaved digits, mixed case and prefixes do not."""
+
+    scanner = SecretScanner()
+
+    for label in (
+        "pdf-source-authorization-v1",
+        "pdf-ocr-large32-authorization-v1",
+        "jpeg-worker-authorization-v12",
+        "ocr.curation.registry:v3",
+    ):
+        assert scanner._looks_versioned_identifier(label), label
+        assert not scanner._is_high_entropy_candidate(label), label
+
+    for value in (
+        "k3x9q-z7m2p-w8r4t-v6n1b-c5j0h",  # interleaved digits in every part
+        "abc123-def456-ghi789-jkl012",  # no pure word part
+        "token-a8f3k2q9-z7x1m4p2-v1",  # only one pure word part
+        "Pdf-Source-Authorization-v1",  # mixed case never qualifies
+        "pdf-source-authorization-v1234",  # more than three trailing digits
+        "sk-live-source-authorization-v1",  # provider prefix
+        "xoxb-source-authorization-v1",  # provider prefix
+        "pdf-source-authorization-v1x9",  # trailing letters after digits
+        "src-ab12cd34ef56-authorization-v1",  # long interleaved part
+    ):
+        assert not scanner._looks_versioned_identifier(value), value

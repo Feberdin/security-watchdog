@@ -16,7 +16,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request
-from starlette.responses import Response
+from starlette.responses import PlainTextResponse, Response
 
 _NONCE_STATE_KEY = "csp_nonce"
 
@@ -51,8 +51,29 @@ def build_content_security_policy(nonce: str) -> str:
     )
 
 
+def _apply_headers(response: Response, nonce: str) -> Response:
+    headers = response.headers
+    if "content-security-policy" not in headers:
+        headers["Content-Security-Policy"] = build_content_security_policy(nonce)
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("Referrer-Policy", "no-referrer")
+    headers.setdefault("X-Frame-Options", "DENY")
+    return response
+
+
 def install_security_headers(app: FastAPI) -> None:
-    """Register the security header middleware on the given application."""
+    """Register the security header middleware and a hardened 500 handler on the application.
+
+    Starlette sends responses for unhandled exceptions from ServerErrorMiddleware, which sits outside
+    every user middleware. The `Exception` handler below runs there, so the generic 500 response also
+    carries the headers; the exception is still re-raised by Starlette and logged by the server.
+    """
+
+    @app.exception_handler(Exception)
+    async def _hardened_server_error(request: Request, exc: Exception) -> Response:
+        return _apply_headers(
+            PlainTextResponse("Internal Server Error", status_code=500), get_csp_nonce(request)
+        )
 
     @app.middleware("http")
     async def _security_headers(
@@ -60,10 +81,4 @@ def install_security_headers(app: FastAPI) -> None:
     ) -> Response:
         nonce = get_csp_nonce(request)
         response = await call_next(request)
-        headers = response.headers
-        if "content-security-policy" not in headers:
-            headers["Content-Security-Policy"] = build_content_security_policy(nonce)
-        headers.setdefault("X-Content-Type-Options", "nosniff")
-        headers.setdefault("Referrer-Policy", "no-referrer")
-        headers.setdefault("X-Frame-Options", "DENY")
-        return response
+        return _apply_headers(response, nonce)

@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 
@@ -134,3 +134,48 @@ def test_route_level_csp_is_not_overwritten() -> None:
     response = TestClient(custom_app).get("/custom")
     assert response.headers.get("content-security-policy") == "sandbox"
     assert response.headers.get("x-content-type-options") == "nosniff"
+
+
+def _assert_hardened(response) -> None:
+    assert response.headers.get("x-content-type-options") == "nosniff", response.status_code
+    assert response.headers.get("referrer-policy") == "no-referrer", response.status_code
+    assert response.headers.get("x-frame-options") == "DENY", response.status_code
+    csp = response.headers.get("content-security-policy", "")
+    assert "default-src 'none'" in csp, response.status_code
+    assert "frame-ancestors 'none'" in csp, response.status_code
+    assert "unsafe-inline" not in csp
+
+
+def test_error_responses_of_real_app_are_hardened() -> None:
+    client = TestClient(main_app)
+    not_found = client.get("/does-not-exist")
+    assert not_found.status_code == 404
+    _assert_hardened(not_found)
+    static_missing = client.get("/static/missing.css")
+    assert static_missing.status_code == 404
+    _assert_hardened(static_missing)
+    wrong_method = client.delete("/")
+    assert wrong_method.status_code == 405
+    _assert_hardened(wrong_method)
+
+
+def test_http_exception_and_unhandled_error_are_hardened() -> None:
+    error_app = FastAPI()
+    install_security_headers(error_app)
+
+    @error_app.get("/denied")
+    def denied() -> None:
+        raise HTTPException(status_code=401, detail="no")
+
+    @error_app.get("/boom")
+    def boom() -> None:
+        raise RuntimeError("internal detail must not leak")
+
+    client = TestClient(error_app, raise_server_exceptions=False)
+    denied_response = client.get("/denied")
+    assert denied_response.status_code == 401
+    _assert_hardened(denied_response)
+    boom_response = client.get("/boom")
+    assert boom_response.status_code == 500
+    _assert_hardened(boom_response)
+    assert "internal detail" not in boom_response.text

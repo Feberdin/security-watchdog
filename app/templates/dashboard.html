@@ -290,17 +290,13 @@ Debugging: If one of the Codex helper buttons appears broken, inspect the browse
       let lastNotifiedScanJobId = null;
       const selectedSystemIds = new Set();
 
-      // Write endpoints require a Bearer credential. The operator enters it once per tab; it stays in
-      // sessionStorage of this origin only and is sent solely with state-changing same-origin requests.
-      const WRITE_CREDENTIAL_KEY = 'watchdogOperatorToken';
+      // All API endpoints except /health require a Bearer credential. The operator enters it once per
+      // tab; it stays in sessionStorage of this origin only and is sent with same-origin API requests.
+      // A read-only token loads the dashboard; write actions then ask for the operator token.
+      const API_CREDENTIAL_KEY = 'watchdogOperatorToken';
 
-      function isWriteRequest(options) {
-        const method = String((options && options.method) || 'GET').toUpperCase();
-        return method !== 'GET' && method !== 'HEAD';
-      }
-
-      function withWriteCredential(options) {
-        const credential = window.sessionStorage.getItem(WRITE_CREDENTIAL_KEY);
+      function withCredential(options) {
+        const credential = window.sessionStorage.getItem(API_CREDENTIAL_KEY);
         if (!credential) {
           return options;
         }
@@ -310,15 +306,23 @@ Debugging: If one of the Codex helper buttons appears broken, inspect the browse
       }
 
       async function fetchJson(path, options) {
-        const writeRequest = isWriteRequest(options);
-        let response = await fetch(path, writeRequest ? withWriteCredential(options) : options);
-        if (writeRequest && response.status === 401) {
-          const entered = window.prompt('Operator-Token für schreibende Aktionen (bleibt nur in diesem Tab):');
-          if (entered && entered.trim()) {
-            window.sessionStorage.setItem(WRITE_CREDENTIAL_KEY, entered.trim());
-            response = await fetch(path, withWriteCredential(options));
-            if (response.status === 401) {
-              window.sessionStorage.removeItem(WRITE_CREDENTIAL_KEY);
+        const sentCredential = window.sessionStorage.getItem(API_CREDENTIAL_KEY);
+        let response = await fetch(path, withCredential(options));
+        if (response.status === 401) {
+          let currentCredential = window.sessionStorage.getItem(API_CREDENTIAL_KEY);
+          // Parallel requests: only the first rejected one asks; the others reuse the newly stored value.
+          if (currentCredential === sentCredential) {
+            window.sessionStorage.removeItem(API_CREDENTIAL_KEY);
+            const entered = window.prompt('Watchdog-Token (bleibt nur in diesem Tab):');
+            currentCredential = entered && entered.trim() ? entered.trim() : null;
+            if (currentCredential) {
+              window.sessionStorage.setItem(API_CREDENTIAL_KEY, currentCredential);
+            }
+          }
+          if (currentCredential) {
+            response = await fetch(path, withCredential(options));
+            if (response.status === 401 && window.sessionStorage.getItem(API_CREDENTIAL_KEY) === currentCredential) {
+              window.sessionStorage.removeItem(API_CREDENTIAL_KEY);
             }
           }
         }

@@ -17,7 +17,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import __version__
-from app.api.dependencies import require_deployment_gate_token, require_write_token
+from app.api.dependencies import (
+    require_deployment_gate_token,
+    require_read_token,
+    require_write_token,
+)
 from app.core.config import Settings, get_settings
 from app.core.security import mask_sensitive_values
 from app.db.session import get_db_session
@@ -63,6 +67,11 @@ from app.services.manual_scan_jobs import (
 from app.services.reporting import ReportingService
 from app.services.sarif import SarifReportingService
 
+# Deny by default: every API route is registered on `protected_router`, which requires a read
+# credential. Only the bounded `/health` probe (Docker healthcheck) stays on `public_router`.
+# Write routes additionally keep `require_write_token`, so a read credential never writes.
+public_router = APIRouter()
+protected_router = APIRouter(dependencies=[Depends(require_read_token)])
 router = APIRouter()
 LOGGER = logging.getLogger(__name__)
 
@@ -130,7 +139,7 @@ def _repository_out(
     )
 
 
-@router.get("/health")
+@public_router.get("/health")
 def healthcheck(session: Session = Depends(get_db_session)) -> dict[str, str]:
     """Return bounded runtime readiness metadata without exposing configuration or secrets."""
 
@@ -158,7 +167,7 @@ def healthcheck(session: Session = Depends(get_db_session)) -> dict[str, str]:
     }
 
 
-@router.post(
+@protected_router.post(
     "/scan",
     response_model=ScanAcceptedResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -198,7 +207,7 @@ def trigger_scan(
         raise HTTPException(status_code=500, detail=f"Manual scan enqueue failed: {error}") from error
 
 
-@router.get("/scan-jobs/latest", response_model=ManualScanJobOut | None)
+@protected_router.get("/scan-jobs/latest", response_model=ManualScanJobOut | None)
 def get_latest_scan_job(
     repository_full_name: str | None = Query(default=None, min_length=3, max_length=255),
     session: Session = Depends(get_db_session),
@@ -211,7 +220,7 @@ def get_latest_scan_job(
     )
 
 
-@router.get("/scan-jobs/{job_id}", response_model=ManualScanJobOut)
+@protected_router.get("/scan-jobs/{job_id}", response_model=ManualScanJobOut)
 def get_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Return one manual scan job with counts, timestamps, and failure details."""
 
@@ -221,7 +230,11 @@ def get_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> Man
     return job
 
 
-@router.post("/scan-jobs/{job_id}/cancel", response_model=ManualScanJobOut, dependencies=[Depends(require_write_token)])
+@protected_router.post(
+    "/scan-jobs/{job_id}/cancel",
+    response_model=ManualScanJobOut,
+    dependencies=[Depends(require_write_token)],
+)
 def cancel_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Request cooperative cancellation for one queued or running manual scan job."""
 
@@ -240,7 +253,11 @@ def cancel_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> 
         raise HTTPException(status_code=500, detail=f"Manual scan cancellation failed: {error}") from error
 
 
-@router.post("/scan-jobs/{job_id}/pause", response_model=ManualScanJobOut, dependencies=[Depends(require_write_token)])
+@protected_router.post(
+    "/scan-jobs/{job_id}/pause",
+    response_model=ManualScanJobOut,
+    dependencies=[Depends(require_write_token)],
+)
 def pause_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Request cooperative pause for one queued or running manual scan job."""
 
@@ -259,7 +276,11 @@ def pause_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> M
         raise HTTPException(status_code=500, detail=f"Manual scan pause failed: {error}") from error
 
 
-@router.post("/scan-jobs/{job_id}/resume", response_model=ManualScanJobOut, dependencies=[Depends(require_write_token)])
+@protected_router.post(
+    "/scan-jobs/{job_id}/resume",
+    response_model=ManualScanJobOut,
+    dependencies=[Depends(require_write_token)],
+)
 def resume_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> ManualScanJobOut:
     """Move one paused manual scan job back into the prioritized queue."""
 
@@ -278,14 +299,14 @@ def resume_scan_job(job_id: int, session: Session = Depends(get_db_session)) -> 
         raise HTTPException(status_code=500, detail=f"Manual scan resume failed: {error}") from error
 
 
-@router.get("/reports", response_model=ReportOut)
+@protected_router.get("/reports", response_model=ReportOut)
 def get_report(session: Session = Depends(get_db_session)) -> ReportOut:
     """Return aggregated risk and activity metrics for operators."""
 
     return ReportingService().build_report(session)
 
 
-@router.get("/reports/sarif")
+@protected_router.get("/reports/sarif")
 def get_sarif_report(
     include_resolved: bool = False,
     limit: int = Query(default=500, ge=1, le=5000),
@@ -314,7 +335,7 @@ def _masked_alert_out(alert: Alert) -> AlertOut:
     return alert_out.model_copy(update={"metadata_json": mask_sensitive_values(alert_out.metadata_json or {})})
 
 
-@router.get("/alerts", response_model=list[AlertOut])
+@protected_router.get("/alerts", response_model=list[AlertOut])
 def get_alerts(
     repository_full_name: str | None = Query(default=None, max_length=201, pattern=ALERT_REPOSITORY_NAME_PATTERN),
     repository_id: int | None = Query(default=None, ge=1, le=ALERT_ID_MAX),
@@ -366,7 +387,7 @@ def get_alerts(
     return [_masked_alert_out(alert) for alert in alerts]
 
 
-@router.get("/alerts/{alert_id}", response_model=AlertOut)
+@protected_router.get("/alerts/{alert_id}", response_model=AlertOut)
 def get_alert(
     alert_id: int = Path(ge=1, le=ALERT_ID_MAX),
     session: Session = Depends(get_db_session),
@@ -379,7 +400,7 @@ def get_alert(
     return _masked_alert_out(alert)
 
 
-@router.get("/dependencies")
+@protected_router.get("/dependencies")
 def get_dependencies(session: Session = Depends(get_db_session)) -> list[dict]:
     """Return normalized dependency records with repository context."""
 
@@ -397,7 +418,7 @@ def get_dependencies(session: Session = Depends(get_db_session)) -> list[dict]:
     ]
 
 
-@router.get("/threats")
+@protected_router.get("/threats")
 def get_threats(session: Session = Depends(get_db_session)) -> dict[str, list[dict]]:
     """Return recent articles and AI-extracted threat records."""
 
@@ -433,7 +454,7 @@ def get_threats(session: Session = Depends(get_db_session)) -> dict[str, list[di
     }
 
 
-@router.get("/repositories", response_model=list[RepositoryOut])
+@protected_router.get("/repositories", response_model=list[RepositoryOut])
 def get_repositories(
     repository_full_name: str | None = Query(default=None, min_length=3, max_length=255),
     session: Session = Depends(get_db_session),
@@ -453,7 +474,7 @@ def get_repositories(
     ]
 
 
-@router.patch(
+@protected_router.patch(
     "/repositories/{repository_id}/scan-settings",
     response_model=RepositoryOut,
     dependencies=[Depends(require_write_token)],
@@ -480,7 +501,7 @@ def update_repository_scan_settings(
     )
 
 
-@router.patch(
+@protected_router.patch(
     "/repositories/scan-settings/bulk",
     response_model=list[RepositoryOut],
     dependencies=[Depends(require_write_token)],
@@ -511,7 +532,7 @@ def update_repository_scan_settings_bulk(
     ]
 
 
-@router.get("/systems", response_model=list[SystemInventoryOut])
+@protected_router.get("/systems", response_model=list[SystemInventoryOut])
 def get_systems(
     resolve_latest_versions: bool = Query(default=False),
     session: Session = Depends(get_db_session),
@@ -524,7 +545,7 @@ def get_systems(
     )
 
 
-@router.get("/automation/high-risk-updates", response_model=HighRiskUpdateQueueOut)
+@protected_router.get("/automation/high-risk-updates", response_model=HighRiskUpdateQueueOut)
 def get_high_risk_update_queue(
     limit: int = Query(default=25, ge=1, le=100),
     session: Session = Depends(get_db_session),
@@ -534,7 +555,7 @@ def get_high_risk_update_queue(
     return ReportingService().build_high_risk_update_queue(session, limit=limit)
 
 
-@router.get("/automation/high-risk-updates/codex-prompt", response_model=CodexPromptOut)
+@protected_router.get("/automation/high-risk-updates/codex-prompt", response_model=CodexPromptOut)
 def get_high_risk_update_prompt(
     limit: int = Query(default=25, ge=1, le=100),
     session: Session = Depends(get_db_session),
@@ -547,7 +568,7 @@ def get_high_risk_update_prompt(
     )
 
 
-@router.get("/automation/grouped-remediation/codex-prompt", response_model=CodexPromptOut)
+@protected_router.get("/automation/grouped-remediation/codex-prompt", response_model=CodexPromptOut)
 def get_grouped_remediation_prompt(
     limit: int = Query(default=200, ge=1, le=500),
     session: Session = Depends(get_db_session),
@@ -560,7 +581,7 @@ def get_grouped_remediation_prompt(
     )
 
 
-@router.get("/automation/daily-security-check", response_model=DailySecurityAutomationOut)
+@protected_router.get("/automation/daily-security-check", response_model=DailySecurityAutomationOut)
 def get_daily_security_automation_runbook(
     limit: int = Query(default=25, ge=1, le=100),
     max_tasks_per_run: int = Query(default=3, ge=1, le=10),
@@ -575,7 +596,7 @@ def get_daily_security_automation_runbook(
     )
 
 
-@router.post(
+@protected_router.post(
     "/automation/deployment-security-gate",
     response_model=DeploymentSecurityGateResponse,
 )
@@ -607,7 +628,7 @@ def evaluate_deployment_security_gate(
         ) from error
 
 
-@router.get("/automation/deployment-security-gate/status", response_model=DeploymentGateStatusOut)
+@protected_router.get("/automation/deployment-security-gate/status", response_model=DeploymentGateStatusOut)
 def get_deployment_security_gate_status(
     stack_name: str,
     repository_full_name: str,
@@ -632,7 +653,7 @@ def get_deployment_security_gate_status(
     )
 
 
-@router.post(
+@protected_router.post(
     "/automation/pre-deploy-scan",
     response_model=ScanAcceptedResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -697,14 +718,14 @@ def _recommended_gate_action(gate: DeploymentSecurityGateResponse) -> str:
     return "review_blockers"
 
 
-@router.get("/diagnostics/export")
+@protected_router.get("/diagnostics/export")
 def get_diagnostics_export(session: Session = Depends(get_db_session)) -> dict[str, Any]:
     """Return a compact platform snapshot that operators can paste into Codex for debugging."""
 
     return ReportingService().build_platform_debug_export(session)
 
 
-@router.get("/diagnostics/alerts")
+@protected_router.get("/diagnostics/alerts")
 def get_alert_diagnostics(
     limit: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_db_session),
@@ -714,7 +735,7 @@ def get_alert_diagnostics(
     return ReportingService().build_alert_diagnostics(session, limit=limit)
 
 
-@router.get("/systems/{system_id}/codex-remediation", response_model=CodexPromptOut)
+@protected_router.get("/systems/{system_id}/codex-remediation", response_model=CodexPromptOut)
 def get_codex_remediation_prompt(
     system_id: int,
     session: Session = Depends(get_db_session),
@@ -733,7 +754,7 @@ def get_codex_remediation_prompt(
     )
 
 
-@router.get("/systems/{system_id}/debug-export")
+@protected_router.get("/systems/{system_id}/debug-export")
 def get_system_debug_export(
     system_id: int,
     session: Session = Depends(get_db_session),
@@ -745,3 +766,8 @@ def get_system_debug_export(
         return service.build_system_debug_export(session, system_id)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+# Assemble the exported router last, after every route above is registered.
+router.include_router(public_router)
+router.include_router(protected_router)

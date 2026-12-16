@@ -32,7 +32,7 @@ WRITE_TEST_CREDENTIAL = "operator-fixture-" + "route-tests"
 
 
 def _authorized_client(app: FastAPI) -> TestClient:
-    """Return a client that sends the operator credential required by write endpoints."""
+    """Return a client that sends the operator credential required by read and write endpoints."""
 
     app.dependency_overrides[get_settings] = lambda: Settings(operator_api_token=WRITE_TEST_CREDENTIAL)
     return TestClient(app, headers={"Authorization": f"Bearer {WRITE_TEST_CREDENTIAL}"})
@@ -180,7 +180,7 @@ def test_latest_scan_and_repository_metadata_are_repository_scoped() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     latest_response = client.get(
         "/scan-jobs/latest",
@@ -259,7 +259,7 @@ def test_alerts_return_recently_observed_findings_before_newer_stale_rows() -> N
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
 
-    response = TestClient(app).get("/alerts")
+    response = _authorized_client(app).get("/alerts")
     payload = response.json()
 
     assert response.status_code == 200
@@ -285,7 +285,7 @@ def test_daily_security_check_endpoint_returns_codex_runbook() -> None:
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
 
-    response = TestClient(app).get("/automation/daily-security-check?limit=5&max_tasks_per_run=2")
+    response = _authorized_client(app).get("/automation/daily-security-check?limit=5&max_tasks_per_run=2")
     payload = response.json()
 
     assert response.status_code == 200
@@ -314,7 +314,7 @@ def test_grouped_remediation_prompt_endpoint_returns_codex_prompt() -> None:
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
 
-    response = TestClient(app).get("/automation/grouped-remediation/codex-prompt?limit=5")
+    response = _authorized_client(app).get("/automation/grouped-remediation/codex-prompt?limit=5")
     payload = response.json()
 
     assert response.status_code == 200
@@ -372,7 +372,7 @@ def test_systems_endpoint_skips_latest_version_lookup_by_default(monkeypatch) ->
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    response = TestClient(app).get("/systems")
+    response = _authorized_client(app).get("/systems")
     payload = response.json()
 
     assert response.status_code == 200
@@ -611,7 +611,7 @@ def test_gate_status_endpoint_is_dashboard_safe_without_bearer_token() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    client = TestClient(app)
+    client = _authorized_client(app)
 
     response = client.get(
         "/automation/deployment-security-gate/status",

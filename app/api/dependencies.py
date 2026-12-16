@@ -46,6 +46,48 @@ def require_deployment_gate_token(
         )
 
 
+def require_read_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(deployment_gate_bearer),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Require any configured credential (read, operator or Broker gate) for API reads.
+
+    Reads expose findings, inventories, debug exports and remediation prompts, so they are denied by
+    default. The read credential only unlocks reads; write routes keep `require_write_token` on top.
+    Comparisons run constant-time against every configured credential. Without any configured
+    credential the request fails closed with 503.
+    """
+
+    configured_tokens = [
+        token
+        for token in (
+            settings.read_api_token,
+            settings.deployment_gate_token,
+            settings.operator_api_token,
+        )
+        if token
+    ]
+    if not configured_tokens:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "API reads are not configured. Set READ_API_TOKEN, OPERATOR_API_TOKEN or "
+                "DEPLOYMENT_GATE_TOKEN through the secure secret flow."
+            ),
+        )
+
+    presented = credentials.credentials if credentials is not None else ""
+    matched = False
+    for token in configured_tokens:
+        matched |= secrets.compare_digest(presented.encode("utf-8"), token.encode("utf-8"))
+    if credentials is None or credentials.scheme.lower() != "bearer" or not presented or not matched:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid read credential.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
 def require_write_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(deployment_gate_bearer),
     settings: Settings = Depends(get_settings),

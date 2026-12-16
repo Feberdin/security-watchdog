@@ -129,16 +129,19 @@ def test_operator_credential_works_when_only_operator_is_configured() -> None:
     assert _call(client, "POST", "/scan-jobs/1/cancel", None, GATE_VALUE).status_code == 401
 
 
-def test_read_endpoints_stay_open() -> None:
+def test_read_endpoints_require_a_credential() -> None:
+    """Reads are denied by default since the read-auth change; see test_read_endpoint_auth.py."""
+
     client = _client(Settings(deployment_gate_token=GATE_VALUE, operator_api_token=OPERATOR_VALUE))
-    assert client.get("/alerts").status_code == 200
+    assert client.get("/alerts").status_code == 401
+    assert _call(client, "GET", "/alerts", None, OPERATOR_VALUE).status_code == 200
 
 
 def test_dashboard_keeps_write_credential_in_session_storage_only() -> None:
     from pathlib import Path
 
     template = Path("app/templates/dashboard.html").read_text(encoding="utf-8")
-    assert "sessionStorage.setItem(WRITE_CREDENTIAL_KEY" in template
+    assert "sessionStorage.setItem(API_CREDENTIAL_KEY" in template
     assert "localStorage" not in template
 
 
@@ -151,5 +154,5 @@ def test_malformed_json_without_credential_never_succeeds(path: str) -> None:
     method = "POST" if path in {"/scan", "/automation/pre-deploy-scan"} else "PATCH"
     response = client.request(method, path, content=b"{bad", headers={"content-type": "application/json"})
     assert response.status_code in {401, 422}
-    assert client.get("/scan-jobs/latest").status_code in {200, 404}
-    assert client.get("/repositories").json() == []
+    assert _call(client, "GET", "/scan-jobs/latest", None, OPERATOR_VALUE).status_code in {200, 404}
+    assert _call(client, "GET", "/repositories", None, OPERATOR_VALUE).json() == []

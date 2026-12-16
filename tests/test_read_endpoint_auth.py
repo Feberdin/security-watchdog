@@ -205,3 +205,70 @@ def test_route_inventory_every_api_route_requires_credential() -> None:
     assert operation_count >= len(READ_PATHS) + len(PUBLIC_PATHS)
     concrete_paths = {re.sub(r"\{[^}]+\}", "1", template) for template in paths}
     assert set(READ_PATHS) <= concrete_paths
+
+
+APP_ANONYMOUS_PATHS = {"/health", "/"}
+APP_ANONYMOUS_MOUNTS = {"/static"}
+
+
+def _flatten_routes(routes):
+    """Yield leaf routes, descending into included routers (FastAPI includes routers lazily)."""
+
+    for route in routes:
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            yield from _flatten_routes(included.routes)
+        else:
+            yield route
+
+
+def test_real_app_inventory_has_no_anonymous_route_besides_allowlist() -> None:
+    """Covers the real app: dashboard router, mounts and routes hidden from the OpenAPI schema."""
+
+    from starlette.routing import Mount
+
+    import app.main as main_module
+
+    real_app = main_module.app
+    engine = create_engine(
+        "sqlite://", future=True, connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autocommit=False, autoflush=False, future=True)
+
+    def override_db_session() -> Generator[Session, None, None]:
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    real_app.dependency_overrides[get_db_session] = override_db_session
+    real_app.dependency_overrides[get_settings] = lambda: _all_settings()
+    try:
+        # No context manager: startup (database init, scheduler) must not run in this test.
+        client = TestClient(real_app, raise_server_exceptions=False)
+        leaves = list(_flatten_routes(real_app.router.routes))
+        reachable_anonymously: list[str] = []
+        checked = 0
+        for route in leaves:
+            path = getattr(route, "path", "")
+            if isinstance(route, Mount):
+                assert path in APP_ANONYMOUS_MOUNTS, f"unexpected mount {path}"
+                continue
+            concrete = re.sub(r"\{[^}]+\}", "1", path)
+            for method in sorted(getattr(route, "methods", None) or []):
+                if method == "HEAD":
+                    continue
+                checked += 1
+                status_code = client.request(method, concrete).status_code
+                if path in APP_ANONYMOUS_PATHS:
+                    continue
+                if status_code != 401:
+                    reachable_anonymously.append(f"{method} {path} -> {status_code}")
+        assert reachable_anonymously == []
+        assert checked >= len(READ_PATHS) + len(APP_ANONYMOUS_PATHS)
+        for docs_path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+            assert client.get(docs_path).status_code == 404, docs_path
+    finally:
+        real_app.dependency_overrides.clear()

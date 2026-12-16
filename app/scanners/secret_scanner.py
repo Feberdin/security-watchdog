@@ -209,6 +209,18 @@ HUMAN_READABLE_SLUG_PATTERN = re.compile(r"[a-z]+(?:[-_](?:[a-z]+|\d+))+")
 HUMAN_READABLE_SEPARATED_VALUE_PATTERN = re.compile(
     r"[a-z]+(?:[-_.:](?:[a-z]+|\d+))+"
 )
+# Versioned protocol/schema identifiers such as `pdf-source-authorization-v1` or
+# `ocr-large32-contract-v2` combine readable words with short numeric suffixes. The plain
+# separated-value pattern above only accepts pure-letter or pure-digit parts, so these labels were
+# reported as high-entropy secrets. Keep this exception narrow: the original candidate must be fully
+# lowercase, start with a word of at least three letters, contain at least two such pure words, and
+# every mixed part may only be letters followed by at most three digits. Random lowercase tokens with
+# interleaved digits (`k3x9q-z7m2p`) and provider prefixes therefore remain findings.
+VERSIONED_IDENTIFIER_PATTERN = re.compile(
+    r"[a-z]{3,}(?:[-_.:](?:[a-z]+|\d+|[a-z]+\d{1,3}))+"
+)
+VERSIONED_IDENTIFIER_WORD_PATTERN = re.compile(r"(?:^|[-_.:])([a-z]{3,})(?=$|[-_.:])")
+VERSIONED_IDENTIFIER_MIN_WORDS = 2
 SOURCE_CODE_EXTENSIONS = {
     ".c",
     ".cc",
@@ -1180,6 +1192,8 @@ class SecretScanner:
             return False
         if HUMAN_READABLE_SEPARATED_VALUE_PATTERN.fullmatch(lowered.lstrip("-")):
             return False
+        if self._looks_versioned_identifier(candidate):
+            return False
         if re.fullmatch(r"--?[a-z][a-z0-9-]+=[A-Z][A-Z0-9_]+", candidate):
             return False
         if re.fullmatch(
@@ -1202,6 +1216,24 @@ class SecretScanner:
         has_symbol = any(character in "/+_=.-" for character in candidate)
         signal_classes = sum((has_lower, has_upper, has_digit, has_symbol))
         return signal_classes >= 2
+
+    def _looks_versioned_identifier(self, candidate: str) -> bool:
+        """
+        Recognize readable, versioned schema or protocol labels that are not credentials.
+
+        Why this exists:
+        Contract checks such as `auth["schema"] == "pdf-source-authorization-v1"` sit next to
+        security words, so the entropy context check alone cannot tell them apart from tokens.
+        The match runs on the original candidate (no lowercasing) so mixed-case secrets never
+        qualify, and provider-shaped prefixes are excluded before the pattern is consulted.
+        """
+
+        if candidate.lower().startswith(HIGH_SIGNAL_PREFIXES):
+            return False
+        if not VERSIONED_IDENTIFIER_PATTERN.fullmatch(candidate):
+            return False
+        words = VERSIONED_IDENTIFIER_WORD_PATTERN.findall(candidate)
+        return len(words) >= VERSIONED_IDENTIFIER_MIN_WORDS
 
     def _looks_path_reference(self, value: str) -> bool:
         """

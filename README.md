@@ -68,7 +68,8 @@ Key environment variables:
 - `POSTGRES_PASSWORD`: Local Docker password for PostgreSQL. In Broker GitOps deployments this must be provided as the Broker secret `SECURITY_WATCHDOG_POSTGRES_PASSWORD`.
 - `SECURITY_WATCHDOG_DATABASE_URL`: Broker secret containing the PostgreSQL connection string for the application.
 - `SECURITY_WATCHDOG_DEPLOYMENT_GATE_TOKEN`: Dedicated Broker secret for authenticating pre-deployment security checks. Do not reuse the Broker administration token.
-- `OPERATOR_API_TOKEN` (Broker secret `SECURITY_WATCHDOG_OPERATOR_API_TOKEN`): Operator credential for state-changing API calls. All write endpoints (`POST /scan`, `/scan-jobs/{id}/cancel|pause|resume`, `PATCH /repositories/{id}/scan-settings` and `/bulk`, `POST /automation/pre-deploy-scan`) require `Authorization: Bearer` with this value or the deployment gate token; without any configured credential they return 503. The dashboard asks for the operator token on the first rejected write and keeps it only in the tab's sessionStorage. Read endpoints stay open.
+- `OPERATOR_API_TOKEN` (Broker secret `SECURITY_WATCHDOG_OPERATOR_API_TOKEN`): Operator credential for state-changing API calls. All write endpoints (`POST /scan`, `/scan-jobs/{id}/cancel|pause|resume`, `PATCH /repositories/{id}/scan-settings` and `/bulk`, `POST /automation/pre-deploy-scan`) require `Authorization: Bearer` with this value or the deployment gate token; without any configured credential they return 503. The dashboard asks for a token on the first rejected request and keeps it only in the tab's sessionStorage.
+- `READ_API_TOKEN` (optional, Broker secret `SECURITY_WATCHDOG_READ_API_TOKEN`): Read-only credential for monitoring or dashboards. Every API endpoint except `GET /health` (and the dashboard shell `/` plus `/static`) requires `Authorization: Bearer` with the read token, the operator token or the deployment gate token; without any configured credential reads return 503. The read token never unlocks write endpoints. Deployments without it keep working with the operator or gate token, so only add `READ_API_TOKEN: secret://SECURITY_WATCHDOG_READ_API_TOKEN` to the Compose file after the Broker secret exists.
 - `DEPLOYMENT_GATE_MAX_SCAN_AGE_HOURS`: Maximum age of successful exact-commit scan evidence; default `24`.
 - `DEPLOYMENT_GATE_MAX_BLOCKERS`: Maximum blocker details returned per response; counts always cover all findings.
 - `GITHUB_TOKEN`: GitHub token with access to the repositories you want to monitor.
@@ -219,6 +220,7 @@ For Home Assistant coverage:
 - `Codex prompt is advisory-only`: the system is external, a fork, or an owned image without a mapped source repository. Add an OCI label such as `org.opencontainers.image.source=https://github.com/Feberdin/<repo>` to owned images, or disable irrelevant forks from scanning.
 - `Deployment gate returns 401`: verify that the Broker sends the dedicated Bearer token configured through the secure secret flow.
 - `Write action returns 401 or 503`: 401 means the Bearer credential is missing or wrong (the dashboard asks again); 503 means neither `OPERATOR_API_TOKEN` nor `DEPLOYMENT_GATE_TOKEN` is configured.
+- `Read request returns 401 or 503`: 401 means the Bearer credential is missing or wrong (the dashboard asks for a token); 503 means none of `READ_API_TOKEN`, `OPERATOR_API_TOKEN` or `DEPLOYMENT_GATE_TOKEN` is configured. `GET /health` stays anonymous for the Docker healthcheck.
 - `Deployment gate returns 503`: configure `SECURITY_WATCHDOG_DEPLOYMENT_GATE_TOKEN` or inspect API/database errors in the watchdog logs.
 - `Deployment gate returns indeterminate`: scan the exact requested full commit and ensure the aggregate scan is fresh and successful.
 - `Dashboard gate status says no matching evidence`: enter the full deploy commit SHA and start `Pre-Deploy-Scan`. The dashboard queues a high-priority GitHub-only scan for the selected repo, defaulting to `Feberdin/security-watchdog` when no target is selected.
@@ -230,7 +232,7 @@ For Home Assistant coverage:
 - Worker logs: `docker compose logs -f worker`
 - Manual scan progress: `curl -fsS http://localhost:31337/scan-jobs/latest`
 - Dashboard-safe deployment gate status: `curl -fsS "http://localhost:31337/automation/deployment-security-gate/status?stack_name=security-watchdog&repository_full_name=Feberdin/security-watchdog&commit_sha=<40-char-sha>&compose_file=docker-compose.yml"`
-- SARIF export: `curl -fsS http://localhost:31337/reports/sarif > security-watchdog.sarif`
+- SARIF export: `curl -fsS -H "Authorization: Bearer ${READ_API_TOKEN}" http://localhost:31337/reports/sarif > security-watchdog.sarif`
 - Stable local image upgrade: `docker compose -f docker-compose.yml -f docker-compose.local.yml pull && docker compose -f docker-compose.yml -f docker-compose.local.yml up -d`
 - Local source rebuild: `docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.build.yml up -d --build`
 - Database state: inspect `repositories`, `dependencies`, `vulnerabilities`, `scan_results`,

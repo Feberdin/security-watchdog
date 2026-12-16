@@ -25,7 +25,15 @@ from app.scheduler.jobs import build_background_scheduler
 settings = get_settings()
 configure_logging(settings.log_level)
 
-app = FastAPI(title="security-watchdog", version="0.1.0")
+# Interactive docs and the OpenAPI schema stay off: they would be anonymous route reconnaissance next to
+# the read-protected API. Only /health, the dashboard shell and /static are reachable without a token.
+app = FastAPI(
+    title="security-watchdog",
+    version="0.1.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 install_security_headers(app)
 app.include_router(api_router)
 app.include_router(dashboard_router)

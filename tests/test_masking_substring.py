@@ -148,6 +148,7 @@ def test_dependencies_endpoint_masks_metadata() -> None:
     from fastapi.testclient import TestClient
 
     from app.api.routes import router as api_router
+    from app.core.config import Settings, get_settings
     from app.db.session import get_db_session
     from app.models.entities import Dependency
 
@@ -176,7 +177,9 @@ def test_dependencies_endpoint_masks_metadata() -> None:
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    response = TestClient(app).get("/dependencies")
+    read_credential = "read-fixture-" + "masking"
+    app.dependency_overrides[get_settings] = lambda: Settings(read_api_token=read_credential)
+    response = TestClient(app, headers={"Authorization": f"Bearer {read_credential}"}).get("/dependencies")
 
     assert response.status_code == 200
     assert response.json()[0]["metadata"]["section"] == "main"

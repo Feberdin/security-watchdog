@@ -17,10 +17,20 @@ from sqlalchemy.pool import StaticPool
 
 import app.models.entities  # noqa: F401
 from app.api.routes import router as api_router
+from app.core.config import Settings, get_settings
 from app.db.base import Base
 from app.db.session import get_db_session
 from app.models.entities import Alert, Repository
 from app.services.sarif import SarifReportingService
+
+READ_TEST_CREDENTIAL = "read-fixture-" + "sarif"
+
+
+def _authorized(app: FastAPI) -> TestClient:
+    """Return a client that sends the read credential every API route requires."""
+
+    app.dependency_overrides[get_settings] = lambda: Settings(read_api_token=READ_TEST_CREDENTIAL)
+    return TestClient(app, headers={"Authorization": f"Bearer {READ_TEST_CREDENTIAL}"})
 
 
 def build_test_session() -> Session:
@@ -156,7 +166,7 @@ def test_sarif_route_returns_export_from_api() -> None:
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
 
-    response = TestClient(app).get("/reports/sarif")
+    response = _authorized(app).get("/reports/sarif")
 
     assert response.status_code == 200
     payload = response.json()

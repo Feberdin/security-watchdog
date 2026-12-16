@@ -20,9 +20,19 @@ from sqlalchemy.pool import StaticPool
 
 import app.models.entities  # noqa: F401
 from app.api.routes import router as api_router
+from app.core.config import Settings, get_settings
 from app.db.base import Base
 from app.db.session import get_db_session
 from app.models.entities import Alert, Repository
+
+READ_TEST_CREDENTIAL = "read-fixture-" + "alerts-filter"
+
+
+def _authorized(app: FastAPI) -> TestClient:
+    """Return a client that sends the read credential every API route requires."""
+
+    app.dependency_overrides[get_settings] = lambda: Settings(read_api_token=READ_TEST_CREDENTIAL)
+    return TestClient(app, headers={"Authorization": f"Bearer {READ_TEST_CREDENTIAL}"})
 
 
 def _client_with_alerts(alert_count: int = 0) -> tuple[TestClient, dict[str, int]]:
@@ -109,7 +119,7 @@ def _client_with_alerts(alert_count: int = 0) -> tuple[TestClient, dict[str, int
     app = FastAPI()
     app.include_router(api_router)
     app.dependency_overrides[get_db_session] = override_db_session
-    return TestClient(app), ids
+    return _authorized(app), ids
 
 
 def test_alerts_without_parameters_keep_the_newest_hundred() -> None:
